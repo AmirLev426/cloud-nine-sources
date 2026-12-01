@@ -1,0 +1,35 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build x64 and arm64
+        run: |
+          sh build.sh x64 dist
+          sh build.sh arm64 dist
+      - name: Smoke test (x64, Alpine, no key → passes requests on)
+        run: |
+          mkdir t && tar -C t -xzf dist/cloud-nine-sources-x64.tar.gz
+          docker run -d --name s -v "$PWD/t:/addon:ro" -e CN_LISTEN=127.0.0.1:4534 -e CN_STATE=/tmp \
+            mcr.microsoft.com/dotnet/runtime-deps:9.0-alpine-extra /addon/run
+          for i in $(seq 30); do docker exec s wget -qO- http://127.0.0.1:4534/rest/ping?f=json >/dev/null 2>&1 && break
+            docker exec s sh -c 'wget -S -O- http://127.0.0.1:4534/rest/ping?f=json 2>&1 | grep -q "HTTP/"' && break; sleep 2; done
+          docker logs s 2>&1 | tail -20
+          docker exec s sh -c 'wget -S -O- http://127.0.0.1:4534/rest/ping?f=json 2>&1 | grep "HTTP/"'
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${GITHUB_REF_NAME#v}
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          LINE=$(sh manifest.sh dist "$BASE" "$V")
+          printf 'Paste this line in Cloud Nine → Settings → Sources:\n\n```\n%s\n```\n' "$LINE" > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md

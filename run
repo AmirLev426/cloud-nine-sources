@@ -1,0 +1,14 @@
+#!/bin/sh
+# Entry point of the add-on, started by Cloud Nine's sources slot (core: server/run/sources.sh).
+# Contract: CN_LISTEN (host:port to serve the Subsonic API on), CN_NAVIDROME (URL of Navidrome),
+# CN_MUSIC (the library, writable), CN_STATE (a writable folder for this add-on), SOURCE_KEY (optional secret).
+here=$(dirname "$(readlink -f "$0")")
+export ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS="http://${CN_LISTEN:-127.0.0.1:4534}" \
+  Library__DownloadPath="${CN_MUSIC:-/music}" Subsonic__Url="${CN_NAVIDROME:-http://127.0.0.1:4533}" \
+  Subsonic__MusicService=Deezer Subsonic__StorageMode=Permanent Subsonic__DownloadMode=Track \
+  Subsonic__EnableExternalPlaylists=true Subsonic__DisableLibraryScan=true \
+  Subsonic__FolderTemplate="Octo-Fiesta/{artist}/{album}/{track} - {title}" \
+  Subsonic__PlaylistsDirectory="Octo-Fiesta/playlists" Deezer__Quality=MP3_128 HOME="${CN_STATE:-/tmp}"
+if [ -n "${SOURCE_KEY:-}" ]; then Deezer__Arl=$SOURCE_KEY; export Deezer__Arl; fi
+unset SOURCE_KEY
+cd "$here/app" && exec ./octo-fiesta
