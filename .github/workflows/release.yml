@@ -14,15 +14,18 @@ jobs:
         run: |
           sh build.sh x64 dist
           sh build.sh arm64 dist
-      - name: Smoke test (x64, Alpine, no key → passes requests on)
+      - name: Smoke test (x64, Alpine, no key → it answers the Subsonic API)
         run: |
           mkdir t && tar -C t -xzf dist/cloud-nine-sources-x64.tar.gz
-          docker run -d --name s -v "$PWD/t:/addon:ro" -e CN_LISTEN=127.0.0.1:4534 -e CN_STATE=/tmp \
+          docker run -d --name addon-smoke -v "$PWD/t:/addon:ro" -e CN_LISTEN=127.0.0.1:4534 -e CN_STATE=/tmp \
             mcr.microsoft.com/dotnet/runtime-deps:9.0-alpine-extra /addon/run
-          for i in $(seq 30); do docker exec s wget -qO- http://127.0.0.1:4534/rest/ping?f=json >/dev/null 2>&1 && break
-            docker exec s sh -c 'wget -S -O- http://127.0.0.1:4534/rest/ping?f=json 2>&1 | grep -q "HTTP/"' && break; sleep 2; done
-          docker logs s 2>&1 | tail -20
-          docker exec s sh -c 'wget -S -O- http://127.0.0.1:4534/rest/ping?f=json 2>&1 | grep "HTTP/"'
+          ok=
+          for i in $(seq 30); do
+            if docker exec addon-smoke sh -c 'wget -S -O /dev/null "http://127.0.0.1:4534/rest/ping?f=json" 2>&1' | grep -q "HTTP/1.1 401"; then ok=1; break; fi
+            sleep 2
+          done
+          docker logs addon-smoke 2>&1 | tail -10
+          [ -n "$ok" ] || { echo "the add-on didn't answer"; exit 1; }
       - name: Release
         if: startsWith(github.ref, 'refs/tags/')
         env:
